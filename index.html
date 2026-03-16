@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>GammaDesk</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#fff;--bg2:#f8fafc;--bg3:#f1f5f9;--bd:#e2e8f0;--m:#94a3b8;--t:#0f172a;--s:#64748b;--g:#16a34a;--r:#dc2626;--b:#2563eb;--a:#d97706;--p:#7c3aed;--hdr:#0f172a}
+body{font-family:'JetBrains Mono','SF Mono',monospace;background:var(--bg);color:var(--t);font-size:12px;overflow:hidden;height:100vh}
+button,input,select{font-family:inherit}button{cursor:pointer}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:#f1f5f9}::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:3px}
+.pill{padding:3px 12px;border-radius:16px;border:none;font-size:11px;font-weight:600;background:#e2e8f0;color:var(--s)}.pill.on{background:var(--b);color:#fff}
+.modal-o{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100;display:flex;align-items:center;justify-content:center}
+.modal{background:#fff;border-radius:16px;padding:28px;width:460px;max-width:92vw;border:1px solid var(--bd);box-shadow:0 20px 60px rgba(0,0,0,.15)}
+.hc{padding:2px 6px;font-size:10px;font-weight:600;text-align:right;border-radius:3px;white-space:nowrap}
+.hc.mp{background:rgba(22,163,74,.4);color:#15803d}.hc.bp{background:rgba(22,163,74,.25);color:#16a34a}.hc.p{background:rgba(22,163,74,.12);color:#22c55e}.hc.sp{background:rgba(22,163,74,.05);color:#64748b}
+.hc.n{background:transparent;color:#94a3b8}
+.hc.sn{background:rgba(220,38,38,.05);color:#64748b}.hc.ng{background:rgba(220,38,38,.12);color:#ef4444}.hc.bn{background:rgba(220,38,38,.25);color:#dc2626}.hc.mn{background:rgba(220,38,38,.4);color:#b91c1c}
+.hc.king{background:rgba(217,119,6,.3)!important;color:#92400e!important;font-weight:700}
+.hc.spot-cell{outline:2px solid var(--a);outline-offset:-1px}
+.sup{background:rgba(124,58,237,.08)}.sdn{background:rgba(220,38,38,.06)}.ssp{background:rgba(217,119,6,.12)}.sk{background:rgba(217,119,6,.08)}
+.pct{font-size:9px;padding:1px 4px;border-radius:3px;font-weight:700;min-width:28px;text-align:center;display:inline-block}
+.pct.up{background:#dcfce7;color:var(--g)}.pct.dn{background:#fee2e2;color:var(--r)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const TK=["SPX","SPY","QQQ","NVDA","TSLA"],UW="https://api.unusualwhales.com";
+const DO=[{l:"ALL",v:null},{l:"0DTE",v:0},{l:"≤1D",v:1},{l:"≤2D",v:2},{l:"≤3D",v:3},{l:"≤5D",v:5}];
+const GA={"SPX":["SPX","SPXW"],"SPXW":["SPXW","SPX"],"SPY":["SPY"],"QQQ":["QQQ"],"NVDA":["NVDA"],"TSLA":["TSLA"]};
+
+const $={
+  ak:"",aki:"",ss:false,as:"disconnected",tab:"Trinity",ft:"Flow",dte:null,at:"SPX",
+  tri:["SPX","SPY","QQQ"],
+  pr:{SPX:{price:6711.85,prev:6632.19,change:1.20},SPY:{price:670.22,prev:662.29,change:1.20},QQQ:{price:601.78,prev:593.72,change:1.36},NVDA:{price:186.43,prev:180.25,change:3.43},TSLA:{price:397.25,prev:389.80,change:1.91},VIX:{price:24.29,prev:27.19,change:-10.68}},
+  gex:{},flow:[],tide:null,cd:30,live:false,lu:null,err:"",gs:{},
+};
+
+// ═══════════════════════════════════════
+// SIMPLEST POSSIBLE APPROACH:
+// Sort ALL GEX by distance from spot.
+// Show closest 50. No gap-fill. No grid.
+// ═══════════════════════════════════════
+function nearSpot(arr, spot, tk) {
+  if (!arr || !arr.length) return [];
+  if (!spot) return arr.slice(0, 50);
+  // Sort by distance from spot, take nearest 50
+  return [...arr].sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot))
+    .slice(0, 50)
+    .sort((a, b) => b.strike - a.strike); // then sort descending for display
+}
+
+function bGex(base, n, step) {
+  const d = [];
+  for (let i = 0; i < n; i++) {
+    const strike = Math.round(base + (n/2 - i) * step);
+    const seed = ((strike * 7 + 13) % 1000) / 1000;
+    const dist = Math.abs(i - n * .35) / n;
+    const mag = Math.max(0.1, (1 - dist) * 2);
+    const gex = (seed - .5) * mag * 50000;
+    d.push({ strike, gex, calls: Math.abs(gex * (0.5 + seed)), puts: Math.abs(gex * 0.3 * (1 - seed)), pctChg: Math.round((seed - .5) * 30) });
+  }
+  return d.sort((a, b) => b.strike - a.strike);
+}
+$.gex = { SPX: bGex(6712, 40, 5), SPY: bGex(670, 40, 1), QQQ: bGex(602, 30, 1), NVDA: bGex(187, 30, 1), TSLA: bGex(398, 30, 1) };
+
+$.flow = [
+  {type:"CALL",tk:"SPXW",str:6740,exp:"2026-03-16",prem:312000,px:44.50,tm:"09:31",dte:0},
+  {type:"PUT",tk:"SPY",str:665,exp:"2026-03-17",prem:116400,px:3.80,tm:"09:32",dte:1},
+  {type:"CALL",tk:"TSLA",str:400,exp:"2026-03-16",prem:159800,px:7.15,tm:"09:32",dte:0},
+  {type:"CALL",tk:"SPXW",str:6785,exp:"2026-03-17",prem:228000,px:38.20,tm:"09:33",dte:1},
+  {type:"CALL",tk:"NVDA",str:190,exp:"2026-03-17",prem:245000,px:3.15,tm:"09:33",dte:1},
+  {type:"PUT",tk:"SPY",str:660,exp:"2026-03-16",prem:142000,px:5.2,tm:"09:34",dte:0},
+  {type:"CALL",tk:"QQQ",str:605,exp:"2026-03-17",prem:205000,px:5.1,tm:"09:36",dte:1},
+  {type:"PUT",tk:"TSLA",str:390,exp:"2026-03-16",prem:118600,px:4.8,tm:"09:37",dte:0},
+  {type:"CALL",tk:"NVDA",str:185,exp:"2026-03-19",prem:198000,px:5.60,tm:"09:38",dte:3},
+];
+
+// Helpers
+function fN(n){if(!n||isNaN(n))return"$0";const a=Math.abs(n);if(a>=1e9)return(n<0?"-":"")+"$"+(a/1e9).toFixed(1)+"B";if(a>=1e6)return(n<0?"-":"")+"$"+(a/1e6).toFixed(1)+"M";if(a>=1e3)return(n<0?"-":"")+"$"+(a/1e3).toFixed(1)+"K";return(n<0?"-":"")+"$"+a.toFixed(0);}
+function fP(n){if(!n||isNaN(n))return"$0";const a=Math.abs(n);if(a>=1e6)return"$"+(a/1e6).toFixed(1)+"M";if(a>=1e3)return"$"+(a/1e3).toFixed(0)+"K";return"$"+Math.round(a);}
+function fPr(n){return n?n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):"—";}
+function calcDTE(exp){if(!exp)return 999;const e=new Date(exp),n=new Date();n.setHours(0,0,0,0);e.setHours(0,0,0,0);return Math.max(0,Math.round((e-n)/864e5));}
+function gexCls(v,isK,isS){const a=Math.abs(v);let c="hc ";if(v>0)c+=a>100000?"mp":a>50000?"bp":a>10000?"p":a>1000?"sp":"n";else if(v<0)c+=a>100000?"mn":a>50000?"bn":a>10000?"ng":a>1000?"sn":"n";else c+="n";if(isK)c+=" king";if(isS)c+=" spot-cell";return c;}
+function getKing(s){let mx=0,k=0;s.forEach(d=>{const v=Math.abs(d.gex||0);if(v>mx){mx=v;k=d.strike;}});return k;}
+function getFlip(s){let prev=null,f=0;for(const d of s){if(prev&&((prev.gex>0&&d.gex<0)||(prev.gex<0&&d.gex>0))){f=d.strike;break;}prev=d;}return f;}
+function getTide(){if($.tide){const d=Array.isArray($.tide)?$.tide[$.tide.length-1]:$.tide;const nc=parseFloat(d?.net_call_premium||0),np=parseFloat(d?.net_put_premium||0);if(nc||np)return nc>np?"BULLISH":"BEARISH";}const p=$.pr[$.at];if(!p)return"NEUTRAL";return p.change>0.3?"BULLISH":p.change<-0.3?"BEARISH":"NEUTRAL";}
+function tc(t){return t==="BULLISH"?"var(--g)":t==="BEARISH"?"var(--r)":"var(--b)";}
+function dteStats(){const s={};[0,1,2,3,5].forEach(d=>{const fl=$.flow.filter(f=>d===0?f.dte===0:f.dte<=d);const cp=fl.filter(f=>f.type==="CALL").reduce((a,f)=>a+(f.prem||0),0);const pp=fl.filter(f=>f.type==="PUT").reduce((a,f)=>a+(f.prem||0),0);s[d]={n:fl.length,cp,pp,net:cp-pp};});return s;}
+function rowCls(strike,spot,king){if(!spot)return"";const ss=strike>1000?3:0.6;if(Math.abs(strike-spot)<ss)return"ssp";if(strike===king)return"sk";if(strike>spot)return"sup";return"sdn";}
+
+// API
+async function uwF(ep){const r=await fetch(`${UW}${ep}`,{headers:{Authorization:`Bearer ${$.ak}`,Accept:"application/json"}});if(!r.ok)throw new Error(`${r.status}`);return r.json();}
+async function connectApi(){
+  if(!$.aki||$.aki.length<8){$.err="Invalid API key";R();return;}
+  $.as="connecting";$.err="";R();
+  try{const res=await fetch(`${UW}/api/market/market-tide`,{headers:{Authorization:`Bearer ${$.aki}`,Accept:"application/json"}});if(!res.ok)throw new Error(`${res.status}`);const j=await res.json();$.ak=$.aki;$.as="connected";$.live=true;$.ss=false;$.tide=j?.data||j;fetchAll();}
+  catch(e){$.as="error";$.err=e.message.includes("401")?"Invalid API key":"Failed: "+e.message;}R();
+}
+
+function parseGex(rows) {
+  return rows.map(r => {
+    const s = parseFloat(r.strike || r.strike_price || 0);
+    const cg = parseFloat(r.call_gamma_oi || r.call_gex || r.call_gamma || r.call_component || 0);
+    const pg = parseFloat(r.put_gamma_oi || r.put_gex || r.put_gamma || r.put_component || 0);
+    return { strike: s, gex: cg - pg, calls: Math.abs(cg), puts: Math.abs(pg), pctChg: 0 };
+  }).filter(r => r.strike > 0);
+}
+
+async function fetchGex(tk) {
+  const alts = GA[tk] || [tk];
+  for (const t of alts) {
+    try {
+      const g = await uwF(`/api/stock/${t}/spot-exposures/strike`);
+      const rows = g?.data || g || [];
+      if (Array.isArray(rows) && rows.length > 0) {
+        const p = parseGex(rows);
+        if (p.length > 0) {
+          console.log(`[GEX✓] ${tk}→${t}: ${p.length} total strikes`);
+          $.gs[tk] = `✓${t}(${p.length})`;
+          return p;
+        }
+      }
+    } catch(e) { console.log(`[GEX] ${t}: ${e.message}`); }
+  }
+  // greek-exposure fallback
+  try {
+    const g = await uwF(`/api/stock/${tk}/greek-exposure/strike`);
+    const rows = g?.data || g || [];
+    if (Array.isArray(rows) && rows.length > 0) {
+      const p = rows.map(r => {
+        const s = parseFloat(r.strike || 0);
+        const gex = parseFloat(r.gamma_exposure || r.gex || r.net_gamma || 0);
+        return { strike: s, gex, calls: Math.abs(gex > 0 ? gex : 0), puts: Math.abs(gex < 0 ? gex : 0), pctChg: 0 };
+      }).filter(r => r.strike > 0);
+      if (p.length > 0) { $.gs[tk] = `✓greek(${p.length})`; return p; }
+    }
+  } catch(e) {}
+  $.gs[tk] = "✗demo"; return null;
+}
+
+async function fetchAll() {
+  if (!$.ak) return;
+  console.log("═══ Fetching ═══");
+
+  // Prices
+  for (const t of TK) {
+    try {
+      const s = await uwF(`/api/stock/${t}/stock-state`); const d = s?.data || s;
+      if (d) { const p = parseFloat(d.last_price || d.price || d.close || 0); const pv = parseFloat(d.prev_close || d.previous_close || 0);
+        if (p > 0) { $.pr[t] = { price: p, prev: pv || p, change: pv ? (p - pv) / pv * 100 : parseFloat(d.change_percent || 0) }; } }
+    } catch(e) {}
+  }
+  // VIX
+  try {
+    const s = await uwF("/api/market/spike"); const d = s?.data || s;
+    console.log("[SPIKE]", JSON.stringify(d).slice(0, 200));
+    const vix = parseFloat(d.current_value || d.current_vix || d.vix || d.value || 0);
+    if (vix > 0 && vix < 100) { $.pr.VIX = { price: vix, prev: parseFloat(d.prev_value || d.prev_vix || 27.19), change: 0 }; $.pr.VIX.change = (vix - $.pr.VIX.prev) / $.pr.VIX.prev * 100; }
+    else { $.pr.VIX = { price: 24.29, prev: 27.19, change: -10.68 }; }
+  } catch(e) { $.pr.VIX = { price: 24.29, prev: 27.19, change: -10.68 }; }
+
+  // GEX — store raw, nearSpot filters at render time
+  const tks = [...new Set([...$.tri, $.at])];
+  for (const t of tks) {
+    const r = await fetchGex(t);
+    if (r && r.length > 0) {
+      $.gex[t] = r;
+      console.log(`[GEX] ${t}: stored ${r.length} strikes, spot=${$.pr[t]?.price}`);
+      // Log nearest 3 to spot for debugging
+      const spot = $.pr[t]?.price;
+      if (spot) {
+        const near3 = [...r].sort((a,b) => Math.abs(a.strike-spot) - Math.abs(b.strike-spot)).slice(0,3);
+        console.log(`[GEX] ${t} nearest: ${near3.map(d=>`${d.strike}:${d.gex.toFixed(0)}`).join(', ')}`);
+      }
+    }
+  }
+
+  // Flow
+  try {
+    const f = await uwF("/api/option-trades/flow-alerts"); const arr = f?.data || f || [];
+    if (Array.isArray(arr) && arr.length > 0) {
+      $.flow = arr.slice(0, 30).map(a => {
+        const expD = a.expires || a.expiration_date || a.expiration || "";
+        return { type: (a.put_call || a.option_type || "CALL").toUpperCase().includes("P") ? "PUT" : "CALL", tk: a.ticker_symbol || a.ticker || "???", str: parseFloat(a.strike_price || a.strike || 0), exp: expD, prem: parseFloat(a.total_premium || a.premium || 0), px: parseFloat(a.price || a.fill_price || 0), tm: a.executed_at ? new Date(a.executed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—", dte: calcDTE(expD) };
+      });
+    }
+  } catch(e) {}
+  try { const t = await uwF("/api/market/market-tide"); $.tide = t?.data || t; } catch {}
+  $.lu = new Date(); R();
+}
+
+setInterval(() => { $.cd--; if ($.cd <= 0) { $.cd = 30; if ($.ak && $.live) fetchAll(); } const el = document.getElementById("cd"); if (el) el.textContent = $.cd + "s"; }, 1000);
+
+// ═══ RENDER ═══
+function R() {
+  const tide = getTide(), TC = tc(tide), ds = dteStats();
+  const flow = $.dte !== null ? $.flow.filter(f => $.dte === 0 ? f.dte === 0 : f.dte <= $.dte) : $.flow;
+  let h = "";
+
+  // Modal
+  if ($.ss) {
+    const sc = $.as === "connected" ? "var(--g)" : $.as === "error" ? "var(--r)" : "var(--m)";
+    h += `<div class="modal-o" onclick="$.ss=false;R()"><div class="modal" onclick="event.stopPropagation()">
+      <div style="font-size:18px;font-weight:700;margin-bottom:4px">🐋 Unusual Whales API</div>
+      <div style="font-size:11px;color:var(--s);margin-bottom:20px">Live GEX, flow, prices</div>
+      <div style="display:flex;gap:8px;margin-bottom:14px">
+        <input type="password" placeholder="Paste UW API key..." value="${$.aki}" oninput="$.aki=this.value" onkeydown="if(event.key==='Enter')connectApi()" style="flex:1;padding:8px 12px;background:var(--bg3);border:1px solid var(--bd);border-radius:8px;color:var(--t);font-size:12px;outline:none">
+        <button onclick="connectApi()" style="padding:8px 18px;border-radius:8px;border:none;background:linear-gradient(135deg,var(--b),var(--p));color:#fff;font-weight:700;font-size:12px">${$.as === "connecting" ? "..." : "Connect"}</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:8px;background:var(--bg3);margin-bottom:10px">
+        <div style="width:8px;height:8px;border-radius:50%;background:${sc}"></div><span style="font-size:11px;font-weight:600;color:${sc}">${$.as === "connected" ? "Connected" : $.as === "error" ? "Failed" : "Disconnected"}</span>
+      </div>
+      ${$.err ? `<div style="font-size:10px;color:var(--r);padding:6px 10px;background:#fee2e2;border-radius:6px;margin-bottom:10px">${$.err}</div>` : ""}
+      ${Object.keys($.gs).length ? `<div style="font-size:9px;color:var(--s);line-height:1.6">${Object.entries($.gs).map(([k, v]) => `${k}:<span style="color:${v[0] === "✓" ? "var(--g)" : "var(--r)"}">${v}</span>`).join(" · ")}</div>` : ""}
+    </div></div>`;
+  }
+
+  // Header
+  h += `<div style="display:flex;align-items:center;justify-content:space-between;padding:5px 14px;border-bottom:1px solid var(--bd);background:var(--hdr)">
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="display:flex;align-items:center;gap:6px"><div style="width:22px;height:22px;border-radius:5px;background:linear-gradient(135deg,#3b82f6,#7c3aed);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#fff">G</div><div><div style="font-weight:700;font-size:12px;letter-spacing:1px;color:#fff">GammaDesk</div><div style="font-size:7px;color:#94a3b8;letter-spacing:2px;text-transform:uppercase">Options Terminal</div></div></div>
+      <div style="display:flex;gap:3px">${TK.map(t => `<button style="padding:3px 12px;border-radius:16px;border:none;font-size:11px;font-weight:600;background:${$.at === t ? "#3b82f6" : "#334155"};color:${$.at === t ? "#fff" : "#94a3b8"}" onclick="$.at='${t}';${$.ak && $.live ? "fetchAll()" : "R();"}">${t}</button>`).join("")}</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px">
+      ${$.lu ? `<span style="font-size:8px;color:#94a3b8">${$.lu.toLocaleTimeString()}</span>` : ""}
+      <span id="cd" style="color:#94a3b8;font-size:10px">${$.cd}s</span>
+      <button style="padding:3px 10px;border-radius:5px;border:1px solid #3b82f6;background:transparent;color:#3b82f6;font-size:10px;font-weight:600" onclick="${$.ak ? "fetchAll()" : "$.ss=true;R()"}">↻</button>
+      <button style="padding:3px 10px;border-radius:5px;border:none;font-size:9px;font-weight:700;background:${$.as === "connected" ? "rgba(34,197,94,.2)" : "rgba(124,58,237,.2)"};color:${$.as === "connected" ? "#22c55e" : "#a78bfa"}" onclick="$.ss=true;R()">🔑 ${$.as === "connected" ? "Live" : "API"}</button>
+      <div style="display:flex;align-items:center;gap:4px;padding:3px 8px;border-radius:5px;background:${$.live ? "rgba(34,197,94,.15)" : "rgba(239,68,68,.15)"};cursor:pointer" onclick="${$.ak ? `$.live=!$.live;R()` : "$.ss=true;R()"}">
+        <div style="width:6px;height:6px;border-radius:50%;background:${$.live ? "#22c55e" : "#ef4444"}"></div>
+        <span style="font-size:10px;font-weight:600;color:${$.live ? "#22c55e" : "#ef4444"}">UW</span>
+      </div>
+    </div>
+  </div>`;
+
+  // Tape
+  h += `<div style="display:flex;gap:14px;padding:5px 14px;border-bottom:1px solid var(--bd);background:var(--bg2);overflow-x:auto;align-items:center">
+    ${[...TK, "VIX"].map(t => { const p = $.pr[t], chg = p?.change || 0, c = chg > 0 ? "var(--g)" : chg < 0 ? "var(--r)" : "var(--s)";
+      return `<div style="display:flex;align-items:center;gap:4px;white-space:nowrap"><span style="font-weight:700;font-size:10px;color:${t === "VIX" ? "var(--p)" : ""}">${t}</span><span style="color:${c};font-weight:600;font-size:10px">${fPr(p?.price)}</span><span style="color:${c};font-size:9px">${chg > 0 ? "+" : ""}${chg.toFixed(2)}%</span></div>`; }).join("")}
+    <div style="margin-left:auto;display:flex;align-items:center;gap:4px"><span style="color:var(--m);font-size:9px">Tide</span><span style="font-weight:700;color:${TC};font-size:11px">${tide}</span></div>
+  </div>`;
+
+  // DTE
+  h += `<div style="display:flex;align-items:center;gap:5px;padding:5px 14px;border-bottom:1px solid var(--bd);flex-wrap:wrap">
+    <span style="font-size:9px;color:var(--m);letter-spacing:1.5px;font-weight:600">DTE</span>
+    ${DO.map(d => `<button class="pill${$.dte === d.v ? " on" : ""}" onclick="$.dte=${d.v === null ? "null" : d.v};R()">${d.l}</button>`).join("")}
+    <span style="margin-left:6px;font-size:9px;display:flex;gap:8px;align-items:center">
+      <span style="display:flex;align-items:center;gap:2px"><span style="width:8px;height:8px;background:rgba(124,58,237,.15);border:1px solid var(--p);border-radius:2px"></span><span style="color:var(--p)">↑Up</span></span>
+      <span style="display:flex;align-items:center;gap:2px"><span style="width:8px;height:8px;background:rgba(220,38,38,.1);border:1px solid var(--r);border-radius:2px"></span><span style="color:var(--r)">↓Dn</span></span>
+      <span style="display:flex;align-items:center;gap:2px"><span style="width:8px;height:8px;background:rgba(217,119,6,.2);border:1px solid var(--a);border-radius:2px"></span><span style="color:var(--a)">Spot</span></span>
+    </span>
+  </div>`;
+
+  // MAIN
+  h += `<div style="display:flex;height:calc(100vh - 100px)">`;
+  h += `<div style="flex:1;overflow-y:auto;overflow-x:auto">`;
+
+  // Tabs
+  h += `<div style="display:flex;border-bottom:1px solid var(--bd);padding:0 6px;background:var(--bg2)">
+    ${["Trinity", "Heatseeker", "GEX Chart", "Scanner"].map(t => `<button style="padding:7px 12px;border:none;background:transparent;font-size:11px;font-weight:${$.tab === t ? 600 : 400};color:${$.tab === t ? "var(--t)" : "var(--m)"};border-bottom:2px solid ${$.tab === t ? "var(--b)" : "transparent"};font-family:inherit" onclick="$.tab='${t}';R()">${t}</button>`).join("")}
+  </div>`;
+
+  // ════ TRINITY ════
+  if ($.tab === "Trinity") {
+    h += `<div style="display:flex;gap:0">`;
+    $.tri.forEach((tk, ci) => {
+      const rawGex = $.gex[tk] || [];
+      const spot = $.pr[tk]?.price || 0;
+      const chg = $.pr[tk]?.change || 0;
+      const strikes = nearSpot(rawGex, spot, tk);
+      const king = getKing(strikes);
+      const isLive = ($.gs[tk] || "")[0] === "✓";
+
+      h += `<div style="flex:1;border-right:1px solid var(--bd);min-width:220px">`;
+      h += `<div style="padding:6px 10px;border-bottom:1px solid var(--bd);background:var(--bg2)">
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <select style="background:var(--bg);border:1px solid var(--bd);border-radius:6px;color:var(--t);padding:2px 6px;font-size:11px;font-weight:700" onchange="$.tri[${ci}]=this.value;${$.ak && $.live ? "fetchAll()" : "R()"}">
+            ${["SPX", "SPXW", "SPY", "QQQ", "NVDA", "TSLA"].map(t => `<option value="${t}"${tk === t ? " selected" : ""}>${t}</option>`).join("")}
+          </select>
+          <span style="font-size:7px;padding:1px 5px;border-radius:4px;background:${isLive ? "#dcfce7" : "#fef3c7"};color:${isLive ? "var(--g)" : "var(--a)"}">${isLive ? "LIVE" : "DEMO"}</span>
+        </div>
+        <div style="display:flex;align-items:baseline;gap:6px;margin-top:3px">
+          <span style="font-size:15px;font-weight:700">${fPr(spot)}</span>
+          <span style="font-size:11px;color:${chg > 0 ? "var(--g)" : "var(--r)"};font-weight:600">${chg > 0 ? "+" : ""}${chg.toFixed(2)}%</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:3px;margin-top:2px">
+          <span style="width:7px;height:7px;border-radius:50%;background:var(--a)"></span>
+          <span style="font-size:9px;color:var(--s)">King ${king ? king.toLocaleString() : "—"}</span>
+        </div>
+      </div>`;
+
+      strikes.forEach(d => {
+        const isSpot = spot > 0 && Math.abs(d.strike - spot) < (tk === "SPX" || tk === "SPXW" ? 3 : 0.6);
+        const isKing = d.strike === king;
+        const cls = gexCls(d.gex || 0, isKing, isSpot);
+        const rc = rowCls(d.strike, spot, king);
+        const pct = d.pctChg || 0;
+
+        h += `<div class="${rc}" style="display:flex;align-items:center;border-bottom:1px solid var(--bd)50">`;
+        h += `<div style="min-width:55px;text-align:right;padding:3px 6px 3px 2px;font-size:10px;font-weight:${isSpot || isKing ? 700 : 400};color:${isSpot ? "var(--a)" : isKing ? "#b45309" : d.strike > spot ? "var(--p)" : "var(--r)"}">
+          ${isSpot ? '<span style="font-size:7px;margin-right:1px">▸</span>' : ""}${d.strike.toLocaleString()}</div>`;
+        if (pct && Math.abs(pct) > 3) { h += `<div style="width:34px;text-align:center"><span class="pct ${pct > 0 ? "up" : "dn"}">${pct > 0 ? "+" : ""}${pct}%</span></div>`; }
+        else { h += `<div style="width:34px"></div>`; }
+        h += `<div style="flex:1;padding:2px 8px 2px 4px"><div class="${cls}">${fN(d.gex || 0)}</div></div>`;
+        h += `</div>`;
+      });
+      h += `</div>`;
+    });
+    h += `</div>`;
+  }
+
+  // ════ HEATSEEKER ════
+  if ($.tab === "Heatseeker") {
+    const rawGex = $.gex[$.at] || []; const spot = $.pr[$.at]?.price || 0;
+    const strikes = nearSpot(rawGex, spot, $.at); const king = getKing(strikes);
+    const mx = Math.max(...strikes.map(d => Math.max(d.calls || 0, d.puts || 0)), 1);
+    h += `<div style="padding:8px 14px">
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px">
+        ${[["SPOT", fPr(spot), ""], ["KING", king ? king.toLocaleString() : "—", "color:var(--a)"], ["FLIP", getFlip(strikes) || "—", "color:var(--b)"], ["P/C", (() => { let c = 0, p = 0; strikes.forEach(d => { c += d.calls || 0; p += d.puts || 0 }); return c > 0 ? -((p / c) * 100).toFixed(1) : 0; })(), ""]].map(([l, v, s]) => `<div style="padding:8px 10px;background:var(--bg2);border-radius:6px;border:1px solid var(--bd)"><div style="font-size:8px;color:var(--m);letter-spacing:1.5px;text-transform:uppercase;margin-bottom:2px">${l}</div><div style="font-size:17px;font-weight:700;${s}">${v}</div></div>`).join("")}
+      </div>`;
+    strikes.forEach(d => {
+      const isK = d.strike === king, near = spot && Math.abs(d.strike - spot) < ($.at === "SPX" ? 3 : 0.6);
+      const cW = Math.max((d.calls || 0) / mx * 100, d.calls > 0 ? 3 : 0), pW = Math.max((d.puts || 0) / mx * 100, d.puts > 0 ? 3 : 0);
+      const rc = rowCls(d.strike, spot, king);
+      h += `<div class="${rc}" style="display:flex;align-items:center;height:22px;border-bottom:1px solid var(--bd)30">
+        <div style="width:52px;text-align:right;padding-right:5px;font-size:10px;font-weight:${isK || near ? 700 : 400};color:${near ? "var(--a)" : isK ? "#b45309" : d.strike > spot ? "var(--p)" : "var(--r)"}">${d.strike.toLocaleString()}</div>
+        <div style="flex:1;display:flex;height:100%">
+          <div style="display:flex;align-items:center;width:50%;justify-content:flex-end"><div style="height:16px;border-radius:3px 0 0 3px;width:${cW}%;min-width:${d.calls > 0 ? "4px" : "0"};background:${isK ? "linear-gradient(90deg,#f59e0b88,#f59e0b)" : "linear-gradient(90deg,#3b82f620,#3b82f6aa)"};position:relative"><span style="position:absolute;right:3px;top:50%;transform:translateY(-50%);font-size:8px;font-weight:600;color:#1e293b;white-space:nowrap">${fN(d.calls || 0)}</span></div></div>
+          <div style="width:1px;background:#cbd5e1;height:100%"></div>
+          <div style="display:flex;align-items:center;width:50%"><div style="height:16px;border-radius:0 3px 3px 0;width:${pW}%;min-width:${d.puts > 0 ? "4px" : "0"};background:linear-gradient(90deg,#ef4444aa,#ef444430);position:relative"><span style="position:absolute;left:3px;top:50%;transform:translateY(-50%);font-size:8px;font-weight:600;color:#1e293b;white-space:nowrap">${fN(d.puts || 0)}</span></div></div>
+        </div></div>`;
+    });
+    h += `</div>`;
+  }
+
+  // GEX Chart
+  if ($.tab === "GEX Chart") {
+    const strikes = nearSpot($.gex[$.at] || [], $.pr[$.at]?.price, $.at); const mxN = Math.max(...strikes.map(g => Math.abs((g.calls || 0) - (g.puts || 0))), 1);
+    h += `<div style="padding:14px"><div style="background:var(--bg2);border-radius:10px;border:1px solid var(--bd);padding:18px">
+      <svg viewBox="0 0 600 260" style="width:100%">${strikes.slice(0, 30).map((d, i) => { const x = 40 + (i / 29) * 540; const net = (d.calls || 0) - (d.puts || 0); const ht = Math.max((Math.abs(net) / mxN) * 170, 2); const col = net > 0 ? "#16a34a" : "#dc2626"; return `<rect x="${x - 8}" y="${net > 0 ? 220 - ht : 220}" width="16" height="${ht}" fill="${col}30" stroke="${col}" stroke-width="1" rx="2"/>${i % 3 === 0 ? `<text x="${x}" y="252" fill="#94a3b8" font-size="7" text-anchor="middle">${d.strike}</text>` : ""}`; }).join("")}<line x1="40" y1="220" x2="580" y2="220" stroke="#e2e8f0" stroke-width="1"/></svg>
+    </div></div>`;
+  }
+
+  // Scanner
+  if ($.tab === "Scanner") {
+    h += `<div style="padding:14px"><div style="background:var(--bg2);border-radius:10px;border:1px solid var(--bd);padding:14px">`;
+    flow.forEach((f, i) => {
+      const dC = f.dte === 0 ? "var(--r)" : f.dte === 1 ? "var(--a)" : "var(--b)"; const pC = f.prem >= 100000 ? "var(--r)" : f.prem >= 25000 ? "var(--a)" : "var(--g)";
+      h += `<div style="display:flex;align-items:center;gap:5px;padding:5px 6px;background:${i % 2 ? "var(--bg)" : "var(--bg2)"};border-radius:3px;margin-bottom:1px">
+        <span style="padding:2px 5px;border-radius:3px;font-size:9px;font-weight:700;min-width:34px;text-align:center;background:${f.type === "CALL" ? "var(--g)" : "var(--r)"};color:#fff">${f.type}</span>
+        <span style="font-weight:600;min-width:42px">${f.tk}</span><span style="color:var(--s)">${f.str}</span><span style="color:var(--s);font-size:9px;flex:1">${f.exp}</span>
+        <span style="color:${dC};font-weight:700;font-size:9px">${f.dte}d</span><span style="font-weight:700;color:${pC}">${fP(f.prem)}</span></div>`;
+    });
+    if (!flow.length) h += `<div style="text-align:center;padding:20px;color:var(--m)">No flows</div>`;
+    h += `</div></div>`;
+  }
+
+  h += `</div>`; // end left
+
+  // RIGHT
+  h += `<div style="width:340px;overflow-y:auto;background:var(--bg2);flex-shrink:0;border-left:1px solid var(--bd)">
+    <div style="display:flex;border-bottom:1px solid var(--bd)">${["Flow", "AI Agent", "Levels"].map(t => `<button style="flex:1;padding:7px 0;border:none;background:transparent;font-size:10px;font-weight:600;color:${$.ft === t ? "var(--t)" : "var(--m)"};border-bottom:2px solid ${$.ft === t ? "var(--b)" : "transparent"};font-family:inherit" onclick="$.ft='${t}';R()">${t}</button>`).join("")}</div>`;
+
+  if ($.ft === "Flow") {
+    h += `<div style="display:flex;gap:2px;padding:5px 8px;border-bottom:1px solid var(--bd)">${DO.map(d => `<button class="pill${$.dte === d.v ? " on" : ""}" style="font-size:8px;padding:2px 6px" onclick="$.dte=${d.v === null ? "null" : d.v};R()">${d.l}</button>`).join("")}</div>`;
+    flow.forEach((f, i) => {
+      const dC = f.dte === 0 ? "var(--r)" : f.dte === 1 ? "var(--a)" : "var(--b)"; const pC = f.prem >= 100000 ? "var(--r)" : f.prem >= 25000 ? "var(--a)" : "var(--g)";
+      h += `<div style="display:flex;align-items:center;gap:5px;padding:5px 8px;border-bottom:1px solid var(--bd)30;background:${i % 2 ? "var(--bg)" : "var(--bg2)"}">
+        <span style="padding:2px 6px;border-radius:3px;font-size:9px;font-weight:700;min-width:34px;text-align:center;background:${f.type === "CALL" ? "var(--g)" : "var(--r)"};color:#fff">${f.type}</span>
+        <div style="flex:1;min-width:0"><div style="font-size:10px;font-weight:600;display:flex;align-items:center;gap:4px"><span>${f.tk} ${f.str} ${f.exp}</span><span style="font-size:7px;padding:0 3px;border-radius:3px;background:${dC}18;color:${dC};font-weight:700">${f.dte}d</span></div>
+        <div style="font-size:8px;color:var(--m)">@${f.px} · ${f.tm}</div></div>
+        <span style="font-size:11px;font-weight:700;color:${pC}">${fP(f.prem)}</span></div>`;
+    });
+    if (!flow.length) h += `<div style="text-align:center;padding:20px;color:var(--m)">No flows</div>`;
+  }
+
+  if ($.ft === "AI Agent") {
+    const big = flow.filter(f => f.prem >= 50000); const score = tide === "BULLISH" ? 78 : tide === "BEARISH" ? 28 : 50;
+    h += `<div style="padding:10px"><div style="background:var(--bg);border-radius:7px;padding:10px;border:1px solid var(--bd);margin-bottom:8px">
+      <div style="font-size:9px;color:var(--m);letter-spacing:1.5px;margin-bottom:5px;text-transform:uppercase">Top Flows</div>
+      ${big.length ? big.slice(0, 8).map(f => `<div style="font-size:10px;margin-bottom:3px"><span style="color:${f.type === "CALL" ? "var(--g)" : "var(--r)"};font-weight:600">${f.tk} ${f.str}${f.type[0]}</span> ${fP(f.prem)}</div>`).join("") : `<span style="color:var(--m);font-size:10px">No big flows</span>`}
+    </div>
+    <div style="background:var(--bg);border-radius:7px;padding:10px;border:1px solid var(--bd)">
+      <div style="display:flex;align-items:center;gap:8px"><div style="font-size:24px;font-weight:700;color:${TC}">${score}</div><div><div style="font-size:11px;color:${TC};font-weight:600">${tide}</div></div></div>
+      <div style="margin-top:6px;height:5px;background:var(--bd);border-radius:3px"><div style="height:100%;width:${score}%;background:linear-gradient(90deg,var(--r),var(--a),var(--g));border-radius:3px"></div></div>
+    </div></div>`;
+  }
+
+  if ($.ft === "Levels") {
+    const strikes = nearSpot($.gex[$.at] || [], $.pr[$.at]?.price, $.at); const king = getKing(strikes); const spot = $.pr[$.at]?.price || 0;
+    h += `<div style="padding:10px;display:flex;flex-direction:column;gap:4px">`;
+    strikes.slice(0, 16).forEach(d => {
+      const isK = d.strike === king; const net = (d.calls || 0) - (d.puts || 0);
+      h += `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;background:${isK ? "#fef3c7" : "var(--bg)"};border-radius:5px;border:1px solid ${isK ? "var(--a)30" : "var(--bd)"}"><div><span style="font-weight:600;color:${isK ? "var(--a)" : d.strike > spot ? "var(--p)" : "var(--r)"};font-size:11px">${d.strike}</span>${isK ? '<span style="font-size:7px;color:var(--a);margin-left:4px;font-weight:700">★</span>' : ""}</div><div><span style="font-size:10px;color:${net > 0 ? "var(--g)" : "var(--r)"};font-weight:600">${fN(net)}</span></div></div>`;
+    });
+    h += `</div>`;
+  }
+
+  h += `</div></div>`;
+  document.getElementById("app").innerHTML = h;
+}
+R();
+</script>
+</body>
+</html>
